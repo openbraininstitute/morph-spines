@@ -18,8 +18,10 @@ class MorphologyWithSpines:
 
     A container data class to access the information contained in the
     MorphologyWithSpines format.
+
+    ``spines`` is None if the file has no spine table for the morphology.
     """
 
     morphology: Morphology
     soma: Soma
-    spines: Spines
+    spines: Spines | None
