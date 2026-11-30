@@ -1,6 +1,12 @@
+import shutil
+import warnings
+
+import h5py
+import pytest
 import trimesh
 
 from morph_spines.core.morphology_with_spines import MorphologyWithSpines
+from morph_spines.core.soma import Soma
 from morph_spines.utils.morph_spine_loader import load_morphology_with_spines
 
 
@@ -110,3 +116,54 @@ def test_load_morphology_with_spines_from_collection_load_meshes_centered(
     assert isinstance(
         morph_with_spines.spines.compound_spine_meshes_for_morphology(), trimesh.Trimesh
     )
+
+
+def _copy_without_groups(src, dst, groups):
+    shutil.copy(src, dst)
+    with h5py.File(dst, "a") as h5:
+        for group in groups:
+            del h5[group]
+    return dst
+
+
+@pytest.mark.parametrize(
+    ("groups", "message"),
+    [
+        (["edges", "spines"], "No spines found"),
+        (["edges"], "No spines found"),
+        (["spines"], "No spine skeletons found"),
+        (["spines/skeletons"], "No spine skeletons found"),
+    ],
+)
+def test_load_morphology_with_spines_missing_spine_data_warns(
+    single_morph_spines_file, tmp_path, groups, message
+):
+    filepath = _copy_without_groups(single_morph_spines_file, tmp_path / "no_spines.h5", groups)
+    with pytest.warns(UserWarning, match=message):
+        morph_with_spines = load_morphology_with_spines(filepath, load_meshes=True)
+    assert isinstance(morph_with_spines, MorphologyWithSpines)
+    assert morph_with_spines.spines is None
+    assert isinstance(morph_with_spines.soma, Soma)
+
+
+def test_load_morphology_with_spines_missing_meshes_warns(single_morph_spines_file, tmp_path):
+    filepath = _copy_without_groups(
+        single_morph_spines_file, tmp_path / "no_meshes.h5", ["spines/meshes"]
+    )
+    with pytest.warns(UserWarning, match="No spine meshes found"):
+        morph_with_spines = load_morphology_with_spines(
+            filepath, spines_are_centered=False, load_meshes=True
+        )
+    assert morph_with_spines.spines.spine_count == 4
+
+
+def test_load_morphology_with_spines_missing_meshes_lazy_no_warning(
+    single_morph_spines_file, tmp_path
+):
+    filepath = _copy_without_groups(
+        single_morph_spines_file, tmp_path / "no_meshes.h5", ["spines/meshes"]
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        morph_with_spines = load_morphology_with_spines(filepath, spines_are_centered=False)
+    assert morph_with_spines.spines.spine_count == 4

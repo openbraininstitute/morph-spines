@@ -4,6 +4,7 @@ Provides reader functions to load the representation of a neuron morphology
 with spines from an HDF5 file.
 """
 
+import warnings
 from typing import cast
 
 import h5py
@@ -91,11 +92,76 @@ def load_morphology_with_spines(
 
     Loads a neuron morphology with spines from an hdf5 archive.
     Returns the representation of a spiny morphology of this package.
+
+    Spine data is optional:
+    - If the spine table (/edges/<name>) or the spine skeletons it references
+      (/spines/skeletons/<collection>) are missing, a warning is issued and the returned
+      ``spines`` attribute is None.
+    - If ``load_meshes`` is True but the spine meshes it references
+      (/spines/meshes/<collection>) are missing, a warning is issued and the spines are
+      loaded without meshes.
     """
+    morphology_name = _resolve_morphology_name(morphology_filepath, morphology_name)
     morphology = load_morphology(morphology_filepath, morphology_name, process_subtrees)
     soma = load_soma(morphology_filepath, morphology_name)
-    spines = load_spines(morphology_filepath, morphology_name, spines_are_centered, load_meshes)
+    spines = _load_optional_spines(
+        morphology_filepath, morphology_name, spines_are_centered, load_meshes
+    )
     return MorphologyWithSpines(morphology, soma, spines)
+
+
+def _missing_groups(filepath: str, paths: list[str]) -> list[str]:
+    """Return the subset of the given H5 paths that do not exist in the file."""
+    with h5py.File(filepath, "r") as h5:
+        return [path for path in paths if path not in h5]
+
+
+def _load_optional_spines(
+    filepath: str, name: str, spines_are_centered: bool, load_meshes: bool
+) -> Spines | None:
+    """Load the spines of a morphology, warning instead of failing if spine data is missing.
+
+    Returns None if the spine table or the spine skeletons are missing. If only the spine
+    meshes are missing, the spines are loaded without meshes.
+    """
+    spine_table_path = f"{GRP_EDGES}/{name}"
+    if _missing_groups(filepath, [spine_table_path]):
+        warnings.warn(
+            f"No spines found for '{name}' in '{filepath}' "
+            f"(missing spine table: /{spine_table_path}). The spines will be set to None.",
+            stacklevel=3,
+        )
+        return None
+
+    spine_table = load_spine_table(filepath, spine_table_path)
+    collections = sorted(set(spine_table[COL_SPINE_MORPH]))
+
+    missing_skeletons = _missing_groups(
+        filepath, [f"{GRP_SPINES}/{GRP_SKELETONS}/{coll}" for coll in collections]
+    )
+    if missing_skeletons:
+        warnings.warn(
+            f"No spine skeletons found for '{name}' in '{filepath}' "
+            f"(missing: {', '.join('/' + path for path in missing_skeletons)}). "
+            f"The spines will be set to None.",
+            stacklevel=3,
+        )
+        return None
+
+    if load_meshes:
+        missing_meshes = _missing_groups(
+            filepath, [f"{GRP_SPINES}/{GRP_MESHES}/{coll}" for coll in collections]
+        )
+        if missing_meshes:
+            warnings.warn(
+                f"No spine meshes found for '{name}' in '{filepath}' "
+                f"(missing: {', '.join('/' + path for path in missing_meshes)}). "
+                f"The spines will be loaded without meshes.",
+                stacklevel=3,
+            )
+            load_meshes = False
+
+    return _build_spines(filepath, name, spine_table, spines_are_centered, load_meshes)
 
 
 def load_morphology(
@@ -371,10 +437,18 @@ def load_spines(
     Returns the representation of the spines.
     """
     name = _resolve_morphology_name(filepath, name)
+    spine_table = load_spine_table(filepath, f"{GRP_EDGES}/{name}")
+    return _build_spines(filepath, name, spine_table, spines_are_centered, load_meshes)
 
-    spine_table_path = f"{GRP_EDGES}/{name}"
-    spine_table = load_spine_table(filepath, spine_table_path)
 
+def _build_spines(
+    filepath: str,
+    name: str,
+    spine_table: pd.DataFrame,
+    spines_are_centered: bool,
+    load_meshes: bool,
+) -> Spines:
+    """Build the Spines object from an already loaded spine table."""
     centered_spine_skeletons = load_spine_skeletons(filepath, name, spine_table)
 
     spine_meshes = None
