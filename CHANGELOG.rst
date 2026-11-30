@@ -1,6 +1,27 @@
 Changelog
 =========
 
+Version 1.2.0 (2026-11-30)
+---------------------------
+
+New Features
+~~~~~~~~~~~~
+- ``load_morphology_with_spines`` can load morphologies that have no spine data. If the spine
+  table (``/edges/<name>``) or the spine skeletons it references are missing, a warning is
+  issued and ``MorphologyWithSpines.spines`` is set to ``None``. If ``load_meshes=True`` and the
+  spine meshes are missing, a warning is issued and the spines are loaded without meshes.
+  The soma is still required.
+
+API Changes
+~~~~~~~~~~~
+- ``MorphologyWithSpines.spines`` is now typed ``Spines | None``.
+
+Improvements
+~~~~~~~~~~~~
+- Updated ``uv.lock`` to match ``pyproject.toml``.
+- The Ruff CI workflow now runs on Python 3.13 instead of the latest ``3.x``, which had no
+  prebuilt ``h5py`` wheel.
+
 Version 1.0.0 (2026-05-19)
 ---------------------------
 
